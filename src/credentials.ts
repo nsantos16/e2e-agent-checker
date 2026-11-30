@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { promisify } from 'node:util';
 import sdkClient from '@1password/sdk';
 import type { TestUser } from './environments.ts';
-import { config as appConfig } from './config.ts';
+import { config as appConfig, opServiceAccountToken } from './config.ts';
 import { attempt, OperationError, runEffect, sdk } from './runtime/effect.ts';
 
 export type Credentials = { username: string; password: string; totp?: (signal?: AbortSignal) => Promise<string> };
@@ -16,19 +16,23 @@ const opRead: Resolver = async (ref, signal) => {
   });
   return stdout;
 };
-// One desktop authorization per process, initialized lazily by the first op:// reference.
+// A service account (environment or Keychain) needs no approval; otherwise one desktop authorization per process.
+// Initialized lazily by the first op:// reference.
 const resolver = Effect.runSync(
   Effect.cached(
-    sdk(() =>
-      sdkClient.createClient({
-        auth: process.env.OP_SERVICE_ACCOUNT_TOKEN ?? new sdkClient.DesktopAuth(appConfig.onePasswordAccount),
-        integrationName: 'e2e-agent-checker',
-        integrationVersion: '0.0.1',
-      }),
-    ).pipe(
-      Effect.map((client) => ((ref: string) => client.secrets.resolve(ref)) as Resolver),
-      Effect.catch((error) => (process.env.OP_SERVICE_ACCOUNT_TOKEN ? Effect.fail(error) : Effect.succeed(opRead))),
-    ),
+    Effect.suspend(() => {
+      const token = opServiceAccountToken();
+      return sdk(() =>
+        sdkClient.createClient({
+          auth: token ?? new sdkClient.DesktopAuth(appConfig.onePasswordAccount),
+          integrationName: 'e2e-agent-checker',
+          integrationVersion: '0.0.1',
+        }),
+      ).pipe(
+        Effect.map((client) => ((ref: string) => client.secrets.resolve(ref)) as Resolver),
+        Effect.catch((error) => (token ? Effect.fail(error) : Effect.succeed(opRead))),
+      );
+    }),
   ),
 );
 

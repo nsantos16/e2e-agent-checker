@@ -17,6 +17,17 @@ One-time code: op://Engineering/QA staging/one-time password?attribute=otp
 
 Both username and password may use either reference type. `env://NAME` reads the variable from the **checker app process**, not a browser or model process. Set the variables before starting the app; restart it after changing its process environment. `op://...` uses the configured 1Password account and existing SDK/CLI authentication. For MFA, use a 1Password current-OTP reference; an environment variable must contain a current code, not a TOTP seed. Settings validates reference syntax but does not authenticate until a run starts. Plaintext password values are rejected.
 
+### 1Password service account
+
+Without a service account, the first `op://` read after each app start asks for approval in the 1Password desktop app. To avoid that, use a read-only service account scoped to a vault holding the test users:
+
+1. Put the test-user items in a vault the service account can read. A vault cannot be added to an existing service account, so copy the items into one it already reads, or create a new service account. Copies do not follow edits to the originals; update both when a password changes.
+2. Store the token: `security add-generic-password -U -s e2e-agent-op -a service-account -w`. The Keychain names come from `onePasswordServiceAccount` in `e2e-agent.config.json`.
+3. Point references at that vault. Use the vault ID when its name contains characters such as parentheses: `op://<vault-id>/<item-id>/password`.
+4. Restart the app. `npm run doctor` reports **1Password authentication: service account (keychain)**.
+
+`OP_SERVICE_ACCOUNT_TOKEN` in the app's environment takes precedence over the Keychain. With a token, a failed read fails the run instead of falling back to the desktop app. The token is held in the checker process only and never reaches model, replay or dev-server child processes.
+
 Choose the environment in the composer and its test user in **Run options**. Switching environments replaces the available user list; the app remembers the user separately for each environment. Hosted targets hide the worktree control. Run history and MCP job summaries show the recorded environment and user. Changes made through MCP appear in the UI on its next environment refresh (approximately ten seconds while visible).
 
 ## Sessions and edits

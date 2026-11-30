@@ -4,7 +4,7 @@ import { commandEffect, ProcessRunnerLive } from './process.ts';
 import { existsSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { getEnvironment, getTestUser } from './environments.ts';
-import { config, frontendRepo, qaseToken } from './config.ts';
+import { config, frontendRepo, opServiceAccountSource, qaseToken } from './config.ts';
 
 // Checks everything a dev needs on their machine, with the command that fixes each gap. Never prompts or reads secrets.
 
@@ -37,7 +37,9 @@ export const runDoctorEffect = (environmentId = 'local', userId?: string, mocked
     const environment = getEnvironment(environmentId),
       user = getTestUser(environment, userId);
     const refs = mocked ? [] : ([user.usernameRef, user.passwordRef, user.totpRef].filter(Boolean) as string[]);
-    const needsOp = refs.some((ref) => ref.startsWith('op://')) && !process.env.OP_SERVICE_ACCOUNT_TOKEN;
+    const usesOp = refs.some((ref) => ref.startsWith('op://'));
+    const opSource = opServiceAccountSource();
+    const needsOp = usesOp && !opSource;
     const [claude, op, opAccounts, ffmpeg, gh] = yield* Effect.all(
       [
         run('claude', ['--version']),
@@ -86,6 +88,13 @@ export const runDoctorEffect = (environmentId = 'local', userId?: string, mocked
         ok: !!claude,
         detail: claude ?? 'not installed',
         fix: 'npm install -g @anthropic-ai/claude-code && claude (log in once)',
+      },
+      {
+        name: '1Password authentication',
+        required: false,
+        ok: !usesOp || !!opSource,
+        detail: !usesOp ? 'not used by this user' : opSource ? `service account (${opSource}), no approval prompts` : 'desktop app approval on each app start',
+        fix: `For prompt-free runs: security add-generic-password -U -s ${config.onePasswordServiceAccount.keychainService} -a ${config.onePasswordServiceAccount.keychainAccount} -w`,
       },
       {
         name: '1Password CLI',

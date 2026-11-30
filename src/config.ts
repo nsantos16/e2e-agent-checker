@@ -10,6 +10,7 @@ type Config = {
   frontendRepo?: string;
   frontendRepoCandidates: string[];
   onePasswordAccount: string;
+  onePasswordServiceAccount: { keychainService: string; keychainAccount: string };
   qase: { project: string; mcpPackage: string; tokenEnv: string; keychainService: string };
   app: { port: number; maxParallel: number; maxPerWorktree: number };
   model: string;
@@ -59,4 +60,33 @@ export const qaseToken = (): string | undefined => {
   } catch {
     return undefined;
   }
+};
+
+const keychain = (service: string, account: string, secret: boolean): string | undefined => {
+  if (process.platform !== 'darwin') return undefined;
+  try {
+    const out = execFileSync('security', ['find-generic-password', '-s', service, '-a', account, ...(secret ? ['-w'] : [])], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    return secret ? out.trim() || undefined : 'found';
+  } catch {
+    return undefined;
+  }
+};
+
+// 1Password service-account token: environment first, then the macOS Keychain. Read once, kept in this process only,
+// never copied into process.env, so child processes cannot inherit it.
+let opToken: { value?: string } | undefined;
+export const opServiceAccountToken = (): string | undefined => {
+  if (process.env.OP_SERVICE_ACCOUNT_TOKEN) return process.env.OP_SERVICE_ACCOUNT_TOKEN;
+  const { keychainService, keychainAccount } = config.onePasswordServiceAccount;
+  opToken ??= { value: keychain(keychainService, keychainAccount, true) };
+  return opToken.value;
+};
+// Where the token would come from, without reading the secret.
+export const opServiceAccountSource = (): 'environment' | 'keychain' | undefined => {
+  if (process.env.OP_SERVICE_ACCOUNT_TOKEN) return 'environment';
+  const { keychainService, keychainAccount } = config.onePasswordServiceAccount;
+  return keychain(keychainService, keychainAccount, false) ? 'keychain' : undefined;
 };
